@@ -52,7 +52,10 @@ struct boundary_tracker_t
 	// track area change for sweeping mechanism
 	bool track_area_changes = false;
 	std::vector<boundary_t *> changed_boundaries;
-	
+
+	// track zero area boundaries during the flip
+	std::vector<boundary_t *> empty_boundaries;
+	std::vector<boundary_t *> retired_boundaries;	// boundaries removed during the flip
 
 	// Find the boundary between two grains, or create it if it does not yet exist.
 	boundary_t *find_or_create_boundary(spin_t a, spin_t b)
@@ -158,6 +161,7 @@ struct boundary_tracker_t
 	{
 		boundary_t *boundary = find_or_create_boundary(a, b);
 		boundary->boundary_voxel_indices.erase(index);
+		if(boundary->area() == 0) empty_boundaries.push_back(boundary);
 
 		for (char i = 0; i < NEIGH_COUNT; ++i)
 		{
@@ -178,9 +182,74 @@ struct boundary_tracker_t
 		++transformed_boundary_count;
 	}
 
+	// // helper function to transfer remaining energies to neighbor boundary
+	// // follows the delete_boundary()'s logic
+	void  transfer_potential_energy(boundary_t *boundary)
+	{
+		if (boundary->potential_energy <= 0) return;
+		
+		boundary_t *transfer_boundary = nullptr, *fallback = nullptr;
+		// find a random neighbor in junction list
+		for(auto junc_iter = boundary->junctions.begin(); junc_iter != boundary->junctions.end(); ++junc_iter)
+		{
+			boundary_t *junc_boundary = junc_iter->first;
+
+			// skip empty neighbor
+			if(junc_iter->second <= 0 || junc_boundary->area() ==0) continue;
+
+			if (fallback == nullptr) fallback = junc_boundary;
+			if (junc_boundary->transformed) 
+			{
+				if(junc_boundary->potential_energy >0)
+				{
+					transfer_boundary = junc_boundary;
+					break;
+				}
+				else if( transfer_boundary == nullptr)
+				{
+					transfer_boundary = junc_boundary;
+				}
+			}
+		}
+
+		if (transfer_boundary == nullptr) transfer_boundary = fallback;
+		if (transfer_boundary != nullptr) transfer_boundary->potential_energy +=boundary->potential_energy;
+		
+		// clear current boundary's energy
+		boundary->potential_energy =0;
+	}
+
+	// remove boundaries vanished during the flip
+	void remove_empty_boundaries()
+	{
+		for(size_t i =0; i < empty_boundaries.size(); i++)
+		{
+			boundary_t *boundary = empty_boundaries[i];
+			spin_t a = boundary->a_spin, b = boundary->b_spin;
+
+			if (boundary->area() != 0 || find_boundary(a, b) != boundary) continue;
+			transfer_potential_energy(boundary);
+
+			// same logic as delete_boundary() but not freee the object
+			std::unordered_map<spin_t, boundary_t *> *sm_bucket = &boundary_map.at(a < b ? a:b);
+			sm_bucket->erase(a<b?b:a);
+			if (sm_bucket->size() == 0) boundary_map.erase(a < b ? a : b);
+
+			if(boundary->transformed) {
+				--transformed_boundary_count;
+			}
+			--total_boundary_count;
+
+			retired_boundaries.push_back(boundary);
+		}
+		empty_boundaries.clear();
+	}
+
 	// Delete all invalid boundaries from the boundary map and remove all invalid junctions.
 	void remove_bad_boundaries()
 	{
+		// remove pending retired boundaries
+		remove_empty_boundaries();
 		std::list<boundary_t *> delete_list;
 
 		for (auto sm_iter = boundary_map.begin(); sm_iter != boundary_map.end(); ++sm_iter)
@@ -214,6 +283,13 @@ struct boundary_tracker_t
 		{
 			delete_boundary((*delete_iter)->a_spin, (*delete_iter)->b_spin);
 		}
+
+		// free retried boundaries
+		for (size_t i = 0; i<retired_boundaries.size(); ++i)
+		{ 
+			delete retired_boundaries[i];
+		}
+		retired_boundaries.clear();
 	}
 
 	// Velocity tracking.

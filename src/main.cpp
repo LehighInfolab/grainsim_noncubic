@@ -190,6 +190,13 @@ int main(int argc, char *argv[])
 			cube->sweep_changed_boundaries();
 		}
 
+		// clean up vanished boundaries during the flip
+		if (!cube->boundary_tracker.empty_boundaries.empty())
+		{
+			cube->boundary_tracker.remove_empty_boundaries();
+		}
+
+
 		// DEBUG: loop spinning but timestep frozen
 		static uint64_t iters = 0;
 		static double t_mark = 0.0;
