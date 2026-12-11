@@ -360,6 +360,7 @@ public:
 			int surface_area;
 			int velocity;
 			double mobility;
+			double mobility_factor;
 			bool transformed;
 		};
 		std::unordered_map<spin_t, std::vector<boundary_data_t>> grain_boundaries;
@@ -372,8 +373,12 @@ public:
 				double curv_b = get_curvature(b, a);
 
 				// get Mobility and transformed info 
-				bool trans = curr_cube->boundary_tracker.is_transformed_readonly(a, b);
-				double mobility = trans ? curr_cube->transitioned_mobility : curr_cube->default_mobility;
+				// bool trans = curr_cube->boundary_tracker.is_transformed_readonly(a, b);
+				// double mobility = trans ? curr_cube->transitioned_mobility : curr_cube->default_mobility;
+				const boundary_t *boundary = curr_cube->boundary_tracker.find_boundary(a,b);
+				bool trans = boundary && boundary->transformed;
+				double mobility_factor = boundary ? boundary->mobility_factor : 1.0;
+				double mobility = curr_cube->boundary_tracker.boundary_mobility(mobility_factor, trans, curr_cube->default_mobility, curr_cube->transitioned_mobility);
 
 				// Velocity
 				int vel_ab = 0, vel_ba = 0;
@@ -386,8 +391,10 @@ public:
 					}
 				}
 
-				grain_boundaries[a].push_back({b, curv_a, info.surface_area, vel_ab, mobility, trans});
-				grain_boundaries[b].push_back({a, curv_b, info.surface_area, vel_ba, mobility, trans});
+				// grain_boundaries[a].push_back({b, curv_a, info.surface_area, vel_ab, mobility, trans});
+				// grain_boundaries[b].push_back({a, curv_b, info.surface_area, vel_ba, mobility, trans});
+				grain_boundaries[a].push_back({b, curv_a, info.surface_area, vel_ab, mobility, mobility_factor, trans});
+				grain_boundaries[b].push_back({a, curv_b, info.surface_area, vel_ba, mobility, mobility_factor, trans});
 			}
 		}
 
@@ -420,7 +427,8 @@ public:
 						{"surface_area",  bd.surface_area},
 						{"velocity",      bd.velocity},
 						{"mobility",      bd.mobility},
-						{"transformed",   bd.transformed}
+						{"transformed",   bd.transformed},
+						{"mobility_factor_drawn", bd.mobility_factor},
 					});
 				}
 			}

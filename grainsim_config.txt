@@ -13,11 +13,32 @@ PERIODIC_CHECKPOINT_INTERVAL = 50
 # The maximum time for the simulation (in MCS) 
 MAX_TIMESTEP = 200000
 
-# The mobility for non-transformed boundaries
+# when gaussian distribution is off
+# The mobility for non-transformed boundaries used 
 DEFAULT_MOBILITY = 0.01
-
 # The mobility for transformed boundaries
 TRANSITIONED_MOBILITY = 1
+
+# params used when gaussian distribution is on
+# each boundary draws one value f from Gaussian(MOBILITY_MEAN, MOBILITY_STD)
+# Untransformed mobility: M = min(f, MOBILITY_MAX)
+# Transformed mobility:   M = min(f + MOBILITY_DELTA, MOBILITY_MAX)
+USE_GAUSSIAN_MOBILITY = true
+
+# untransformed mobility mean 
+MOBILITY_MEAN = 0.01
+
+# standard deviation of mobility
+MOBILITY_STD = 0.001
+
+# Delta M
+MOBILITY_DELTA = 0.1
+
+# max mobility
+MOBILITY_MAX = 1
+
+# lower limit of f as a fraction with the mean, so in this case the lowest will be 0.1*0.01 = 0.001
+MOBILITY_FACTOR_MIN = 0.1
 
 # Nucleation Interval (in MCS)
 TRANSITION_INTERVAL = 5
@@ -29,7 +50,7 @@ TRANSITION_COUNT = 50
 PROPAGATION_CHANCE = 0.5
 
 # Activate the "sweeping" mechanism
-USE_POTENTIAL_ENERGY = false
+USE_POTENTIAL_ENERGY = true
 
 SCALE_MULTIPLIER = 1
 

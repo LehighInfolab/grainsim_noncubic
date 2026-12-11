@@ -5,6 +5,7 @@
 #include <sstream>
 #include <fstream>
 #include <iostream>
+#include <cmath>
 
 #include "types.h"
 
@@ -51,6 +52,14 @@ struct config_t
 
 	// default sweeping mechanism selection
 	sweep_selection_t sweep_selection = SWEEP_SMALLEST;
+
+	// Gaussian distribution of mobility 
+	bool use_gaussian_mobility = false;
+	double mobility_mean = 0.01;
+	double mobility_std = 0.001;
+	double mobility_delta = 0.99; // Delta M for untransitioned to transitioned
+	double mobility_max = 1;
+	double mobility_factor_min = 0.1;
 
 	void checkpoints_to_vector(std::vector<double> *checkpoint_vector)
 	{
@@ -216,6 +225,31 @@ struct config_t
 			{
 				heating_rate = std::stod(value);
 			}
+			// add-ons for Gaussian mobility
+			else if (key == "USE_GAUSSIAN_MOBILITY")
+			{
+				use_gaussian_mobility = value == "true";
+			}
+			else if (key == "MOBILITY_MEAN")
+			{
+				mobility_mean = std::stod(value);
+			}
+			else if (key == "MOBILITY_STD")
+			{
+				mobility_std = std::stod(value);
+			}
+			else if (key == "MOBILITY_DELTA")
+			{
+				mobility_delta = std::stod(value);
+			}
+			else if (key == "MOBILITY_MAX")
+			{
+				mobility_max = std::stod(value);
+			}
+			else if (key == "MOBILITY_FACTOR_MIN")
+			{
+				mobility_factor_min = std::stod(value);
+			}
 			else
 			{
 				std::cout << "Warning: Unknown config key \"" << key << "\"." << std::endl;
@@ -258,6 +292,35 @@ struct config_t
 			}
 		}
 
+		// check Gaussian mobility settings
+		if (use_gaussian_mobility) {
+			if (!std::isfinite(mobility_mean) || mobility_mean <= 0) {
+				std::cerr << "Error: MOBILITY_MEAN must be a finite number greater than 0.\n";
+				std::exit(1);
+			}
+			if (!std::isfinite(mobility_std) || mobility_std < 0) {
+				std::cerr << "Error: MOBILITY_STD must be a finite number, 0 or positive.\n";
+				std::exit(1);
+			}
+			if (!std::isfinite(mobility_delta)) {
+				std::cerr << "Error: MOBILITY_DELTA must be a finite number.\n";
+				std::exit(1);
+			}
+			if (!std::isfinite(mobility_max) || mobility_max <= 0) {
+				std::cerr << "Error: MOBILITY_MAX must be a finite number greater than 0.\n";
+				std::exit(1);
+			}
+			if (!std::isfinite(mobility_factor_min) || mobility_factor_min <= 0 || mobility_factor_min > 1) {
+				std::cerr << "Error: MOBILITY_FACTOR_MIN must be greater than 0 and at most 1.\n";
+				std::exit(1);
+			}
+			// lowest transitioned value: the lowest draw plus Delta M
+			if (mobility_mean * mobility_factor_min + mobility_delta <= 0) {
+				std::cerr << "Error: MOBILITY_DELTA is too far below 0; a transitioned boundary could get a mobility of 0 or less.\n";
+				std::exit(1);
+			}
+		}
+
 		// make sure ends with slash
 		if (!output_folder.empty()) {
 			char last = output_folder.back();
@@ -293,6 +356,13 @@ struct config_t
 		std::cout << "[INFO] MAX_TEMPERATURE              = " << max_temperature << std::endl;
 		std::cout << "[INFO] HEATING_RATE                 = " << heating_rate << std::endl;
 		std::cout << "[INFO] STOP_ON_PERIODIC_CROSS        = " <<  (stop_on_periodic_cross ? "true" : "false") <<std::endl;
+		// print config for gaussian mobility 
+		std::cout << "[INFO] USE_GAUSSIAN_MOBILITY        = " << (use_gaussian_mobility ? "true" : "false") << std::endl;
+		std::cout << "[INFO] MOBILITY_MEAN                = " << mobility_mean << std::endl;
+		std::cout << "[INFO] MOBILITY_STD                 = " << mobility_std << std::endl;
+		std::cout << "[INFO] MOBILITY_DELTA               = " << mobility_delta << std::endl;
+		std::cout << "[INFO] MOBILITY_MAX                 = " << mobility_max << std::endl;
+		std::cout << "[INFO] MOBILITY_FACTOR_MIN          = " << mobility_factor_min << std::endl;
 		std::cout << "[INFO] Build: " << __DATE__ << " " << __TIME__ << std::endl;
 		std::cout << "[INFO] ==================" << std::endl;
 	}

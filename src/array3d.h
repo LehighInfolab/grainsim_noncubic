@@ -27,6 +27,12 @@ template <> struct mat_type<uint32_t>
     static constexpr enum matio_types   typ = MAT_T_UINT32;
 };
 
+template <> struct mat_type<double>
+{
+    static constexpr enum matio_classes cls = MAT_C_DOUBLE;
+    static constexpr enum matio_types   typ = MAT_T_DOUBLE;
+};
+
 // template for 3d cubes 
 template <typename T>
 // 3d representation of array 
@@ -97,14 +103,13 @@ public:
         }
         return cube;
     }
-
-    // to mobility cube 
-    // 0 -> interior voxels, all 26 neighbors share this 
-    // 1 -> untransformed boundary, touch another grain but not transformed 
-    // 2 -> transformed bounary
-    static cube3d_t<uint8_t> to_cube_mobility(lattice_t *lattice)
+    // to mobility cube
+    // 0 -> interior voxels, all 26 neighbors share this
+    // otherwise -> mobility of the boundary the voxel from  simulation.
+    // if a voxel is on several boundaries, the highest value is recorded. 
+    static cube3d_t<double> to_cube_mobility(lattice_t *lattice)
     {
-        cube3d_t<uint8_t> cube;
+        cube3d_t<double> cube;
         cube.alloc(lattice);
 
         for (coord_t z = 0; z < cube.nz; ++z)
@@ -112,25 +117,56 @@ public:
 				for (coord_t x = 0; x < cube.nx; ++x)
 				{
 					spin_t s = lattice->voxel_at(x, y, z)->spin;
-					uint8_t state = 0; // interior as default
+					double mobility = 0; // interior as default
 					for (int n = 0; n < NEIGH_COUNT; ++n)
 					{
 						spin_t ns = lattice->neighbor_at(x, y, z, n)->spin;
-						if (ns == s) continue;          
-						state = 1;        // on untransformed oundary
-						if (boundary_transformed(lattice, s, ns))
-						{
-							state = 2;                   // transformed boundary
-							break;
-						}
+						if (ns == s) continue;
+						const boundary_t *boundary = lattice->boundary_tracker.find_boundary(s, ns);
+						bool trans = boundary && boundary->transformed;
+						double mobility_factor = boundary ? boundary->mobility_factor : 1.0;
+						double m = lattice->boundary_tracker.boundary_mobility(mobility_factor, trans, lattice->default_mobility, lattice->transitioned_mobility);
+						if (m > mobility) mobility = m;
 					}
-					// size_t idx = x + (size_t)y * cube.nx + (size_t)z * cube.nx * cube.ny;
-					// cube.data[idx] = state;
-                    cube.data[cube.index(x, y, z)] = state;
+                    cube.data[cube.index(x, y, z)] = mobility;
 				}
-        
+
         return cube;
     }
+
+    // to mobility cube
+    // 0 -> interior voxels, all 26 neighbors share this 
+    // 1 -> untransformed boundary, touch another grain but not transformed 
+    // 2 -> transformed bounary
+    // static cube3d_t<uint8_t> to_cube_mobility(lattice_t *lattice)
+    // {
+    //     cube3d_t<uint8_t> cube;
+    //     cube.alloc(lattice);
+
+    //     for (coord_t z = 0; z < cube.nz; ++z)
+	// 		for (coord_t y = 0; y < cube.ny; ++y)
+	// 			for (coord_t x = 0; x < cube.nx; ++x)
+	// 			{
+	// 				spin_t s = lattice->voxel_at(x, y, z)->spin;
+	// 				uint8_t state = 0; // interior as default
+	// 				for (int n = 0; n < NEIGH_COUNT; ++n)
+	// 				{
+	// 					spin_t ns = lattice->neighbor_at(x, y, z, n)->spin;
+	// 					if (ns == s) continue;          
+	// 					state = 1;        // on untransformed oundary
+	// 					if (boundary_transformed(lattice, s, ns))
+	// 					{
+	// 						state = 2;                   // transformed boundary
+	// 						break;
+	// 					}
+	// 				}
+	// 				// size_t idx = x + (size_t)y * cube.nx + (size_t)z * cube.nx * cube.ny;
+	// 				// cube.data[idx] = state;
+    //                 cube.data[cube.index(x, y, z)] = state;
+	// 			}
+        
+    //     return cube;
+    // }
 
     // ===========================================================
     // convert a cube to .mat format

@@ -4,6 +4,12 @@
 #include <unordered_set>
 #include <list>
 #include <vector>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <fstream>
+#include <iostream>
+#include <algorithm>
 
 #include "types.h"
 #include "config.h"
@@ -19,6 +25,9 @@ struct boundary_t
 	// Sweeping mechanism.
 	size_t previous_surface_area = 0;
 	int potential_energy = 0;
+	
+	// gaussian distribution of mobility
+	double mobility_factor = 1.0;
 
 	// Stores the adjacent boundaries and the number of voxels that they share.
 	std::unordered_map<boundary_t *, long> junctions;
@@ -57,6 +66,81 @@ struct boundary_tracker_t
 	std::vector<boundary_t *> empty_boundaries;
 	std::vector<boundary_t *> retired_boundaries;	// boundaries removed during the flip
 
+	// gaussian distribution of mobility params 
+	bool use_gaussian_mobility = false;
+	double mobility_sigma = 0;
+	double mobility_factor_min = 0.1;
+	double mobility_max = 1;
+	double mobility_delta = 0;
+	unsigned int mobility_seed = 7;
+
+	// rng for drawing mobility. splitmix64 is used so a re-appeared boundary pair should have the same mobility drawn
+	static uint64_t splitmix64(uint64_t x)
+	{
+		x += 0x9E3779B97F4A7C15ULL;
+		x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+		x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+		return x ^ (x >> 31);
+	}
+
+	// draw mobility factor
+	// each pair of grain id will get the same mobility even if the boundary disappears and reappears. 
+	static double draw_mobility_factor(spin_t a, spin_t b, double sigma, double factor_min, unsigned int seed)
+	{
+		// rng generator
+		uint64_t key = ((uint64_t)(a < b ? a : b) << 32) | (uint64_t)(a < b ? b : a);
+		uint64_t h1 = splitmix64(key ^ splitmix64(seed));
+		uint64_t h2 = splitmix64(h1);
+
+		const double two_pow_minus_53 = 1.0 / 9007199254740992.0;
+		double u1 = ((h1 >> 11) + 1) * two_pow_minus_53;
+		double u2 = (h2 >> 11) * two_pow_minus_53;
+
+		// Box-Muller for standard distribution.
+		double factor = 1.0 + sigma * std::sqrt(-2.0 * std::log(u1)) * std::cos(6.283185307179586 * u2);
+		return factor < factor_min ? factor_min : factor;
+	}
+
+
+	// if transformed, transformed mobility = untransformed + delta M
+	// if gaussian distribution is off: mobility = default_mobility or transitioned_mobility.
+	double boundary_mobility(double factor, bool transformed, double default_mobility, double transitioned_mobility) const
+	{
+		// use old config when distribution is not used
+		if (!use_gaussian_mobility) return transformed ? transitioned_mobility : default_mobility;
+
+		double mobility = default_mobility * factor;
+		if (transformed) mobility += mobility_delta;
+		return mobility > mobility_max ? mobility_max : mobility;
+	}
+
+	// helper function to print the spread of the mobilities of every current boundary and write them to <output_folder>mobility_factor.txt
+	// (a_spin, b_spin, factor, untransitioned mobility, transitioned mobility), sorted by pair.
+	void print_mobility_factors(double default_mobility, double transitioned_mobility) const
+	{
+		size_t count = 0, at_max = 0;
+		double sum = 0, sum_sq = 0;
+		for (auto &sm : boundary_map)
+		{
+			for (auto &lg : sm.second)
+			{
+				double factor = lg.second->mobility_factor;
+				double m = boundary_mobility(factor, false, default_mobility, transitioned_mobility);
+				sum += m;
+				sum_sq += m * m;
+				if (boundary_mobility(factor, true, default_mobility, transitioned_mobility) == mobility_max) ++at_max;
+				++count;
+			}
+		}
+		if (count == 0) return;
+
+		double mean = sum / count, variance = sum_sq / count - mean * mean;
+		std::cout << "Gaussian mobility for " << count << " boundaries: mean " << mean
+		          << ", sigma " << std::sqrt(variance > 0 ? variance : 0)
+		          << ", Delta M " << mobility_delta
+		          << ", transitioned values at the maximum: " << at_max << std::endl;
+	}
+	
 	// Find the boundary between two grains, or create it if it does not yet exist.
 	boundary_t *find_or_create_boundary(spin_t a, spin_t b)
 	{
@@ -66,6 +150,10 @@ struct boundary_tracker_t
 			output = new boundary_t();
 			output->a_spin = a;
 			output->b_spin = b;
+			if (use_gaussian_mobility)
+			{
+				output->mobility_factor = draw_mobility_factor(a, b, mobility_sigma, mobility_factor_min, mobility_seed);
+			}
 			boundary_map[a < b ? a : b][a < b ? b : a] = output;
 			++total_boundary_count;
 		}

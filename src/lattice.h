@@ -79,7 +79,9 @@ private:
 	// Get the mobility between two grains.
 	activ_t get_mobility(spin_t a, spin_t b)
 	{
-		return boundary_tracker.is_transformed(a, b) ? transitioned_mobility : default_mobility;
+		//return boundary_tracker.is_transformed(a, b) ? transitioned_mobility : default_mobility;
+		boundary_t *boundary = boundary_tracker.find_or_create_boundary(a, b);
+		return boundary_tracker.boundary_mobility(boundary->mobility_factor, boundary->transformed, default_mobility, transitioned_mobility);
 	}
 
 	const char NO_DELTA_E_NEIGHBOR = -50;

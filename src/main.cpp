@@ -104,7 +104,23 @@ int main(int argc, char *argv[])
 	cube->debug_enabled = debug_enabled;
 	cube->sweep_selection = cfg.sweep_selection;
 	cube->boundary_tracker.track_area_changes = cfg.use_potential_energy;	// update for sweep
+
+	// assign mobility for boundaries
+	if (cfg.use_gaussian_mobility)
+	{
+		// default mobility: mean, transitioned mobility: mean + delta m
+		cube->default_mobility = cfg.mobility_mean;
+		cube->transitioned_mobility = cfg.mobility_mean + cfg.mobility_delta;
+		cube->boundary_tracker.use_gaussian_mobility = true;
+		cube->boundary_tracker.mobility_sigma = cfg.mobility_std / cfg.mobility_mean;	// convert absolute mobility std to relative std.
+		cube->boundary_tracker.mobility_factor_min = cfg.mobility_factor_min;
+		cube->boundary_tracker.mobility_max = cfg.mobility_max;
+		cube->boundary_tracker.mobility_delta = cfg.mobility_delta;
+	}
 	cube->init();
+	
+	// print the mobility distribution of the boundaries init() found
+	if (cfg.use_gaussian_mobility) cube->boundary_tracker.print_mobility_factors(cube->default_mobility, cube->transitioned_mobility);
 
 	//  the smallest grain dimension (so 256x256x512 would have a diameter of 256 voxels).
 	const coord_t min_side = std::min({cube->side_length_x,
